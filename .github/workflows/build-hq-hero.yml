@@ -17,15 +17,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: true
-      - name: Check FFmpeg
+      - name: Install self-contained FFmpeg
         run: |
-          command -v ffmpeg
-          command -v ffprobe
+          python3 -m venv /tmp/ssf-ffmpeg
+          /tmp/ssf-ffmpeg/bin/python -m pip install --quiet imageio-ffmpeg==0.6.0
+          /tmp/ssf-ffmpeg/bin/python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
       - name: Encode streaming-friendly hero from the existing video
         run: |
           set -euo pipefail
           test -s assets/hero-hq.mp4
-          ffmpeg -hide_banner -loglevel error -y \
+          FFMPEG="$(/tmp/ssf-ffmpeg/bin/python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+          "$FFMPEG" -hide_banner -loglevel error -y \
             -i assets/hero-hq.mp4 -map 0:v:0 \
             -vf 'scale=1280:-2:flags=lanczos' \
             -c:v libx264 -preset veryfast -crf 22 \
@@ -33,9 +35,7 @@ jobs:
             -pix_fmt yuv420p -movflags +faststart \
             -map_metadata -1 -map_chapters -1 -an -sn -dn \
             assets/hero-optimized.mp4
-          ffprobe -v error -select_streams v:0 \
-            -show_entries stream=codec_name,width,height \
-            -of default=noprint_wrappers=1 assets/hero-optimized.mp4
+          "$FFMPEG" -hide_banner -v error -i assets/hero-optimized.mp4 -f null -
           test "$(wc -c < assets/hero-optimized.mp4)" -lt 16000000
           mv assets/hero-optimized.mp4 assets/hero-hq.mp4
           ls -lh assets/hero-hq.mp4
