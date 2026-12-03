@@ -1,42 +1,50 @@
-name: Build HQ Hero Video
+name: Optimize Southern Sun hero video
 
 on:
   push:
     branches: [main]
     paths:
       - '.github/workflows/build-hq-hero.yml'
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build-hero:
+  optimize-hero:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: Download original 4K hero master
+          persist-credentials: true
+      - name: Install FFmpeg
         run: |
-          curl -L --fail --retry 3 --retry-delay 2 \
-            'https://drive.usercontent.google.com/download?id=1XEczuQ4gFN2QmrG3GnPRu4cULv4ff_aE&export=download&confirm=t' \
-            -o /tmp/southern-sun-hero.mov
-          ls -lh /tmp/southern-sun-hero.mov
-      - name: Encode high-quality web hero
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+      - name: Encode streaming-friendly hero from the existing video
         run: |
-          ffmpeg -y -i /tmp/southern-sun-hero.mov \
-            -vf "scale=1920:-2:flags=lanczos" \
-            -c:v libx264 -preset medium -crf 20 \
-            -maxrate 8M -bufsize 16M \
-            -pix_fmt yuv420p -movflags +faststart -an \
-            assets/hero-hq.mp4
+          set -euo pipefail
+          test -s assets/hero-hq.mp4
+          ffmpeg -hide_banner -loglevel error -y \
+            -i assets/hero-hq.mp4 -map 0:v:0 \
+            -vf 'scale=1280:-2:flags=lanczos' \
+            -c:v libx264 -preset medium -crf 22 \
+            -maxrate 3000k -bufsize 6000k \
+            -pix_fmt yuv420p -movflags +faststart \
+            -map_metadata -1 -map_chapters -1 -an -sn -dn \
+            assets/hero-optimized.mp4
+          ffprobe -v error -select_streams v:0 \
+            -show_entries stream=codec_name,width,height \
+            -of default=noprint_wrappers=1 assets/hero-optimized.mp4
+          test "$(wc -c < assets/hero-optimized.mp4)" -lt 16000000
+          mv assets/hero-optimized.mp4 assets/hero-hq.mp4
           ls -lh assets/hero-hq.mp4
-      - name: Commit HQ hero
+      - name: Commit video-only fix
         run: |
+          set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add assets/hero-hq.mp4
-          git commit -m 'Add high-quality 1080p hero video' || exit 0
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Optimize Southern Sun homepage video for fast playback'
           git push
